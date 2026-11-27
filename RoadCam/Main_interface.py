@@ -7,6 +7,7 @@ import numpy as np
 import json
 import math
 import traceback
+import time
 
 from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QRectF, QEvent, QSize, QSettings
 from PyQt6.QtGui import (
@@ -944,6 +945,9 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         self.roi_polygon = None   # ROI hình thang: 4 điểm đã sắp thứ tự
         self.roi_size = None   
         
+        self.last_proc_time = None
+        self.before_resize_time = None
+        
         # G3: lịch sử dạng danh sách trạng thái + con trỏ (giống Photoshop)
         self.history = []          # [(tên, ảnh)]
         self.history_index = -1
@@ -1429,7 +1433,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         grid.setVerticalSpacing(4)
         self.result_values = {}
         for r, key in enumerate(["Số pixel", "Kích thước", "PSNR (so với gốc)", "Trung bình",
-                                 "Độ lệch chuẩn", "Min / Max", "Số bước lịch sử", "Kết quả lệnh"]):
+                                 "Độ lệch chuẩn", "Min / Max", "Số bước lịch sử", "Thời gian xử lý", "Kết quả lệnh"]):
             k = QLabel(key)
             k.setObjectName("muted")
             k.setWordWrap(True)
@@ -1658,6 +1662,16 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         if ref is not None and ref.shape == image.shape:
             value = mse_psnr(ref, image)[1]
             psnr = "∞ (giống ảnh gốc)" if value == float("inf") else f"{value:.2f} dB"
+        if self.last_proc_time is None:
+            time_text = "--"
+        else:
+            _, ms, pw, ph = self.last_proc_time
+            time_text = f"{ms:.2f} ms ({pw}×{ph})"
+            if self.before_resize_time is not None:
+                _, old_ms, ow, oh = self.before_resize_time
+                if (pw, ph) != (ow, oh) and ms > 0:
+                    time_text += f" | Trước thu nhỏ: {old_ms:.2f} ms ({ow}×{oh}) → nhanh hơn {old_ms / ms:.1f}×"
+
         data = {
             "Số pixel": f"{w * h:,}",
             "Kích thước": f"{w} × {h} · {c} kênh",
@@ -1666,6 +1680,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
             "Độ lệch chuẩn": f"{image.std():.2f}",
             "Min / Max": f"{int(image.min())} / {int(image.max())}",
             "Số bước lịch sử": f"{max(0, self.history_index)}",
+            "Thời gian xử lý": time_text,
             "Kết quả lệnh": " · ".join(f"{k}: {v}" for k, v in self.command_info.items()) or "--",
         }
         for k, v in data.items():
@@ -2138,7 +2153,11 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         if not self.can_edit():
             return
         try:
+            t0 = time.perf_counter()
             result = func(self.current_image)
+            ms = (time.perf_counter() - t0) * 1000
+            h, w = self.current_image.shape[:2]
+            self.last_proc_time = (name, ms, w, h)
         except cv2.error as error:
             QMessageBox.warning(self, name, f"Không áp dụng được: {error}")
             return
@@ -2180,7 +2199,11 @@ class ImageStudio(VideoModuleM8, QMainWindow):
             extra["roi_mask"] = self.get_roi_mask(image)
         elif need == "points":
             extra["roi_points"] = self.current_roi_points(image, warn=False)
+        t0 = time.perf_counter()
         out = config["func"](image, **params, **extra)
+        ms = (time.perf_counter() - t0) * 1000
+        h, w = image.shape[:2]
+        self.last_proc_time = (config["name"], ms, w, h)
         self.command_info = {}
         if isinstance(out, tuple):
             out, self.command_info = out
@@ -2422,6 +2445,8 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         fixed = self.current_ratio() is not None
         mode = self.photo_fit.currentData() if fixed else "stretch"
         result = resize_photo(self.current_image, nw, nh, mode, interp)
+        if nw * nh < w * h and self.last_proc_time is not None:
+            self.before_resize_time = self.last_proc_time
         self.canvas.fit_mode = True
         label = f" (tỉ lệ {self.photo_preset.currentText().split()[0]})" if fixed else ""
         self.push_state(f"Đổi kích thước {w}×{h} → {nw}×{nh}{label}", result)
@@ -2558,7 +2583,11 @@ class ImageStudio(VideoModuleM8, QMainWindow):
             self.status_message.setText("Đang chạy mô hình YOLOv8n...")
             QApplication.processEvents()
             roi = self.get_yolo_roi(self.current_image)
+            t0 = time.perf_counter()
             result, info = detect_vehicles_and_people(self.current_image, roi_points=roi)
+            ms = (time.perf_counter() - t0) * 1000
+            h, w = self.current_image.shape[:2]
+            self.last_proc_time = ("YOLO", ms, w, h)
         except Exception as error:
             QMessageBox.warning(self, "YOLO", f"Lỗi chạy mô hình: {error}")
             return
