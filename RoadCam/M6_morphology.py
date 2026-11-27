@@ -1,10 +1,5 @@
-# TODO:
-""" 1. Tạo mặt nạ
-    2. Thực hiện phép toán hình thái học
-    3. Làm sạch ảnh
-    4. Đếm tế bào theo yêu cầu bài thực hành
-"""
-from Libary import *
+import numpy as np
+import cv2
 
 #Nhị phân hóa
 def binarize(img, threshold_val=127, use_otsu=False):

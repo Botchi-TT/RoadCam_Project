@@ -1,19 +1,6 @@
-"""
-    M2 gồm các chứng năng:
-        1 Tạo ảnh âm bản
-        2 Điều chỉnh Gamma
-        3 Điều chỉnh Log
-        4 Kéo giãn tương phản
-        5 Cân bằng Histogram: công thức s = 255 * CDF(r)
-        6 Cân bằng Histogram Clahe   [chưa làm]
-        7 Thể hiện ảnh màu xử lý kênh màu RGB
-    =========================================================
-    1 - 4 Đã làm khá hoàn thiện
-    5 - 6 Cần điều chỉnh thêm
-    7 Chưa thực hiện được
-"""
-
-from Libary import *
+import numpy as np
+import cv2
+import matplotlib.pyplot as plt
 
 def negative_img(img):
     ""
@@ -81,35 +68,6 @@ def clahe_adjust(img, clip_limit, tile):
     clahe = cv2.createCLAHE(clipLimit=float(clip_limit), tileGridSize=(tile, tile))
     return clahe.apply(img)
 
-def draw_hist(img):
-    plt.hist(img.ravel(), 256, [0, 256])
-    plt.show()
-
 if __name__ == "__main__":
-    # img = cv2.imread("solidDarkRight.png")
-    # img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    # img_neg = negative_img(img)
-    # for i in np.arange(0.1, 3, 0.5):
-    #     img_gamma = gamma_adjust(img, i)
-    #     plt.imshow(img_gamma)
-    #     plt.title(f'{i}')
-    #     plt.show()
-    
-    # img_log = log_adjust(img=img)
-    # fig, ax = plt.subplots(1, 2,figsize=(10,6))
-    # ax[0].imshow(img)
-    # ax[1].imshow(img_log)
-    # plt.show()
-    
-    # img_ctr = contrast_stretching(img, 10, 15)
-    # plt.imshow(img_ctr)
-    # plt.show()
-    
-    # img_balance = hist_balance(img)
-    # img_bal_cv2 = hist_balance_openCV(img)
-    # fig, ax = plt.subplots(1, 2,figsize=(10,6))
-    # ax[0].imshow(img_balance, cmap='gray')
-    # ax[1].imshow(img_bal_cv2, cmap='gray')
-    # plt.show()
     pass
     

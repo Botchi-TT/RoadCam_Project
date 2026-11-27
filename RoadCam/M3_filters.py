@@ -1,4 +1,5 @@
-from Libary import *
+import numpy as np
+import cv2
 
 #loc trung binh
 def mean_filter(img, ksize):
@@ -17,7 +18,6 @@ def median_filter(img, ksize):
 #loc laplacina
 def laplacian_filter(img, c):
     laplacion = cv2.Laplacian(img, cv2.CV_64F)
-    
     sharpened = img.astype(np.float64) - c * laplacion
     return np.clip(sharpened, 0, 255).astype(np.uint8)
 

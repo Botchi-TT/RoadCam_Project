@@ -18,12 +18,13 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
     QFileDialog, QMessageBox, QSlider, QSpinBox, QComboBox,
     QListWidget, QListWidgetItem, QSplitter, QSizePolicy, QCheckBox,
-    QDialog, QGridLayout, QTabWidget, QToolBar, QButtonGroup, QStackedWidget, QStyle, QDoubleSpinBox
+    QDialog, QGridLayout, QTabWidget, QToolBar, QButtonGroup, QStackedWidget, QDoubleSpinBox
 )
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
+from ui_theme import P, set_palette, canvas_style, build_stylesheet
 
 from M2_adjustment import *
 from M3_filters import *
@@ -40,25 +41,6 @@ OPERATION_ERRORS = (
     ValueError,
     ZeroDivisionError
 )
-# =========================================================
-# BẢNG MÀU GIAO DIỆN (tối / sáng) — một nơi duy nhất
-# =========================================================
-
-PALETTES = {
-    "dark": dict(BG="#0d1420", PANEL="#151e2d", PANEL_2="#1a2537", BORDER="#29364c",
-                 TEXT="#dce5f3", MUTED="#8a9ab1", ACCENT="#4485ff",
-                 SELECTED="#273d62", CANVAS="#0b0e14"),
-    "light": dict(BG="#f1f4f8", PANEL="#ffffff", PANEL_2="#edf2f7", BORDER="#d9e1eb",
-                  TEXT="#182639", MUTED="#66768a", ACCENT="#2563eb",
-                  SELECTED="#e3ecff", CANVAS="#e4e9f0"),
-}
-P = dict(PALETTES["dark"])
-
-
-def canvas_style():
-    return f"background: transparent; color: {P['MUTED']}; font-size: 16px;"
-
-
 # =========================================================
 # HỖ TRỢ ĐỌC / GHI ẢNH CÓ ĐƯỜNG DẪN TIẾNG VIỆT
 # =========================================================
@@ -100,16 +82,6 @@ def pixel_text(image, x, y):
     if image.ndim == 2:
         return f"(Gray) = {int(px)}"
     return f"(B, G, R) = ({int(px[0])}, {int(px[1])}, {int(px[2])})"
-
-
-
-def to_bgr(image):
-    if image.ndim == 2:
-        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    if image.shape[2] == 4:
-        return cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
-    return image
-
 
 def to_qpixmap(image):
     image = np.ascontiguousarray(image)
@@ -183,6 +155,25 @@ def keep_alpha(func):
         return out if info is None else (out, info)
     return wrapper
 
+def order_quad(points):
+    """Sắp 4 điểm theo góc quanh tâm để không bị tứ giác 'thắt nơ' dù click thứ tự nào."""
+    cx = sum(p[0] for p in points) / len(points)
+    cy = sum(p[1] for p in points) / len(points)
+    return sorted(points, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+
+
+def roi_mask(shape, points):
+    """Mặt nạ cùng kích thước ảnh: trong đa giác = 255, ngoài = 0."""
+    h, w = shape[:2]
+    mask = np.zeros((h, w), dtype=np.uint8)
+    cv2.fillPoly(mask, [np.array(points, dtype=np.int32)], 255)
+    return mask
+
+
+def roi_apply(image, points):
+    """Chỉ giữ vùng trong ROI (ngoài ROI thành đen)."""
+    mask = roi_mask(image.shape, points)
+    return cv2.bitwise_and(image, image, mask=mask)
 
 # =========================================================
 # HÀM XỬ LÝ TỰ VIẾT TRONG FILE NÀY
@@ -222,12 +213,7 @@ def cmd_levels(image, value):
         return image
     q = np.floor(image.astype(np.float32) * levels / 256) * (255 / (levels - 1))
     return np.clip(q, 0, 255).astype(np.uint8)
-
-
-def cmd_invert(image):
-    return negative_img(image)
-
-
+#====================================================================================================
 def _fixed_seed(func, seed=12345):
     """Cùng một nhiễu cho xem trước và Áp dụng, không làm đổi random toàn cục."""
     state = np.random.get_state()
@@ -257,8 +243,18 @@ def cmd_denoise(image, method, ksize, q):
 # ---------------------------------------------------------
 
 def to_gray(image):
-    return image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    if image.ndim == 2:
+        return image
+    if image.shape[2] == 4:
+        return cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+    return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
+def to_bgr(image):
+    if image.ndim == 2:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    if image.shape[2] == 4:
+        return cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+    return image
 
 def _need_color(image):
     if image.ndim != 3:
@@ -372,7 +368,7 @@ MORPH_PARAMS = [("ksize", "Kích thước nhân", "combo", KSIZE_MORPH, 3),
                 ("iterations", "Số lần lặp", "combo", ITERATION_ITEMS, 1)]
 
 COMMANDS = {
-    "invert": command("Âm bản (Invert)", cmd_invert),
+    "invert": command("Âm bản (Invert)", negative_img),
     "brightness": command("Độ sáng", cmd_brightness, ("value", "Độ sáng", -100, 100, 0, 1, 0)),
     "logarit": command("Biến đổi Log", log_adjust, lib=True),
     "gamma": command("Gamma", gamma_adjust, ("gamma", "Gamma", 10, 300, 1.0, 100, 2), lib=True),
@@ -412,6 +408,7 @@ FILTERS = {
 # ---- M5 (menu Màu) ----
 VIEW_PARAM = ("view", "Hiển thị", "combo",
               [("Ảnh chỉ giữ vùng được chọn", "image"), ("Mặt nạ trắng / đen", "mask")], "image")
+
 SIDE_BY_SIDE = [("Xem mặt nạ | ảnh song song", "show_mask_and_image")]
 
 COLORS = {
@@ -431,24 +428,6 @@ COLORS = {
                     VIEW_PARAM, needs_roi="mask", buttons=SIDE_BY_SIDE),
 }
 
-# ---- M7 (menu Biên) ---- (giá trị mặc định lấy theo ví dụ trong M7_edges.py của nhóm)
-CANNY_PARAMS = [("canny_low", "Canny: ngưỡng thấp", 0, 255, 50, 1, 0),
-                ("canny_high", "Canny: ngưỡng cao", 0, 255, 150, 1, 0)]
-HOUGH_PARAMS = [("threshold", "Hough: threshold (số phiếu)", 1, 200, 15, 1, 0),
-                ("min_len", "Hough: minLineLength", 1, 300, 40, 1, 0),
-                ("max_gap", "Hough: maxLineGap", 0, 300, 20, 1, 0)]
-
-EDGES = {
-    "sobel": command("Sobel", cmd_sobel),
-    "canny": command("Canny", cmd_canny, *CANNY_PARAMS),
-    "hough": command("Tìm đường thẳng (Hough)", cmd_hough, *CANNY_PARAMS, *HOUGH_PARAMS),
-    "lane": command("Phát hiện làn (tự động)", cmd_detect_lane, *CANNY_PARAMS, *HOUGH_PARAMS,
-                    needs_roi="points"),
-}
-
-# Mục menu không phải "lệnh có tham số" (mở hộp thoại): {nhóm: [(tên, tên phương thức)]}
-MENU_ACTIONS = {"Màu": [("Xem kênh H, S, V", "show_hsv_channels")]}
-
 MORPHOLOGY = {
     "binarize": command("Nhị phân hóa", cmd_binarize,
                         ("threshold", "Ngưỡng", 0, 255, 127, 1, 0),
@@ -462,7 +441,24 @@ MORPHOLOGY = {
                             ("min_area", "Diện tích tối thiểu (px)", 0, 5000, 50, 1, 0)),
 }
 
-# ---- MỤC 2: nhóm lệnh dùng chung cho menu, tab Thông số và tra cứu cấu hình ----
+# ---- M7 (menu Biên) ---- (giá trị mặc định lấy theo ví dụ trong M7_edges.py của nhóm)
+CANNY_PARAMS = [("canny_low", "Canny: ngưỡng thấp", 0, 255, 50, 1, 0),
+                ("canny_high", "Canny: ngưỡng cao", 0, 255, 150, 1, 0)]
+
+HOUGH_PARAMS = [("threshold", "Hough: threshold (số phiếu)", 1, 200, 15, 1, 0),
+                ("min_len", "Hough: minLineLength", 1, 300, 40, 1, 0),
+                ("max_gap", "Hough: maxLineGap", 0, 300, 20, 1, 0)]
+
+EDGES = {
+    "sobel": command("Sobel", cmd_sobel),
+    "canny": command("Canny", cmd_canny, *CANNY_PARAMS),
+    "hough": command("Tìm đường thẳng (Hough)", cmd_hough, *CANNY_PARAMS, *HOUGH_PARAMS),
+    "lane": command("Phát hiện làn (tự động)", cmd_detect_lane, *CANNY_PARAMS, *HOUGH_PARAMS,
+                    needs_roi="points"),
+}
+
+MENU_ACTIONS = {"Màu": [("Xem kênh H, S, V", "show_hsv_channels")]}
+
 GROUPS = {"Điều chỉnh": COMMANDS, "Bộ lọc": FILTERS, "Màu": COLORS,
           "Hình thái": MORPHOLOGY, "Biên": EDGES}
 
@@ -472,32 +468,8 @@ TRANSFORMS = [("Xoay 90° phải", lambda im: cv2.rotate(im, cv2.ROTATE_90_CLOCK
               ("Lật dọc", lambda im: cv2.flip(im, 0))]
 
 # =========================================================
-# VÙNG HIỂN THỊ ẢNH: zoom theo chuột, vừa khung, ROI, thước, kéo
-# =========================================================
-
-# =========================================================
 # ROI HÌNH THANG (M1 - RoadCam)
 # =========================================================
-
-def order_quad(points):
-    """Sắp 4 điểm theo góc quanh tâm để không bị tứ giác 'thắt nơ' dù click thứ tự nào."""
-    cx = sum(p[0] for p in points) / len(points)
-    cy = sum(p[1] for p in points) / len(points)
-    return sorted(points, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
-
-
-def roi_mask(shape, points):
-    """Mặt nạ cùng kích thước ảnh: trong đa giác = 255, ngoài = 0."""
-    h, w = shape[:2]
-    mask = np.zeros((h, w), dtype=np.uint8)
-    cv2.fillPoly(mask, [np.array(points, dtype=np.int32)], 255)
-    return mask
-
-
-def roi_apply(image, points):
-    """Chỉ giữ vùng trong ROI (ngoài ROI thành đen)."""
-    mask = roi_mask(image.shape, points)
-    return cv2.bitwise_and(image, image, mask=mask)
 
 class ImageCanvas(QLabel):
     def __init__(self, parent=None):
@@ -722,8 +694,7 @@ class ImageCanvas(QLabel):
             if len(pts) == 2:
                 painter.drawLine(pts[0], pts[1])
                 
-        if (self.interaction_mode == "roi_poly" and self.roi_poly_points
-                and self.roi_poly_size == (self.image.shape[1], self.image.shape[0])):
+        if (self.roi_poly_points and self.roi_poly_size == (self.image.shape[1], self.image.shape[0])):
             pts = [QPointF(x * z, y * z) for x, y in self.roi_poly_points]
             is_editing = (self.interaction_mode == "roi_poly")
             painter.setPen(QPen(QColor("#4da3ff"), 2))
@@ -774,7 +745,7 @@ class HistogramCanvas(FigureCanvasQTAgg):
             return
         x = np.arange(256)
         if image.ndim == 2 or self.mode == "Xám":
-            gray = image if image.ndim == 2 else cv2.cvtColor(to_bgr(image), cv2.COLOR_BGR2GRAY)
+            gray = to_gray(image)
             hist = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel()
             ax.fill_between(x, hist, color="#c9d2e0", alpha=0.6, linewidth=0)
         else:
@@ -951,115 +922,6 @@ class ParamCombo(QWidget):
         self.combo.setCurrentIndex(index if index >= 0 else 0)
         self.combo.blockSignals(False)
  
-#==========================================================
-def make_tool_icon(name, color_hex=None):
-    """Vẽ icon vector 20x20 sắc nét bằng QPainter, tự động đổi màu theo theme."""
-    pm = QPixmap(20, 20)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor(color_hex or P["TEXT"]), 1.6)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-
-    if name == "cursor":        # Con trỏ chuột
-        p.drawPolygon(QPolygonF([QPointF(5, 3), QPointF(5, 15), QPointF(8.5, 11.5),
-                                 QPointF(11.5, 17), QPointF(13.5, 16), QPointF(10.5, 10.5), QPointF(15, 10.5)]))
-    elif name == "roi_poly":    # Hình thang 4 đỉnh (RoadCam ROI)
-        pts = [QPointF(6, 4), QPointF(14, 4), QPointF(18, 16), QPointF(2, 16)]
-        p.drawPolygon(QPolygonF(pts))
-        p.setBrush(QBrush(QColor(P["ACCENT"])))
-        for pt in pts:
-            p.drawEllipse(pt, 2.0, 2.0)
-    elif name == "ruler":       # Thước đo 2 điểm
-        p.drawLine(QPointF(3, 17), QPointF(17, 3))
-        p.drawLine(QPointF(6, 11), QPointF(8, 13))
-        p.drawLine(QPointF(9, 8), QPointF(11, 10))
-        p.drawLine(QPointF(12, 5), QPointF(14, 7))
-    elif name == "pan":         # Bàn tay / Kéo 4 chiều
-        p.drawLine(QPointF(10, 2), QPointF(10, 18))
-        p.drawLine(QPointF(2, 10), QPointF(18, 10))
-        p.drawPolyline(QPolygonF([QPointF(7, 5), QPointF(10, 2), QPointF(13, 5)]))
-        p.drawPolyline(QPolygonF([QPointF(7, 15), QPointF(10, 18), QPointF(13, 15)]))
-        p.drawPolyline(QPolygonF([QPointF(5, 7), QPointF(2, 10), QPointF(5, 13)]))
-        p.drawPolyline(QPolygonF([QPointF(15, 7), QPointF(18, 10), QPointF(15, 13)]))
-    elif name == "zoom_in":     # Kính lúp dấu +
-        p.drawEllipse(QPointF(9, 9), 5.5, 5.5)
-        p.drawLine(QPointF(13.5, 13.5), QPointF(17.5, 17.5))
-        p.drawLine(QPointF(9, 6.5), QPointF(9, 11.5))
-        p.drawLine(QPointF(6.5, 9), QPointF(11.5, 9))
-    elif name == "zoom_out":    # Kính lúp dấu -
-        p.drawEllipse(QPointF(9, 9), 5.5, 5.5)
-        p.drawLine(QPointF(13.5, 13.5), QPointF(17.5, 17.5))
-        p.drawLine(QPointF(6.5, 9), QPointF(11.5, 9))
-    elif name == "fit":         # Khung 4 góc (Vừa khung)
-        p.drawPolyline(QPolygonF([QPointF(3, 7), QPointF(3, 3), QPointF(7, 3)]))
-        p.drawPolyline(QPolygonF([QPointF(13, 3), QPointF(17, 3), QPointF(17, 7)]))
-        p.drawPolyline(QPolygonF([QPointF(17, 13), QPointF(17, 17), QPointF(13, 17)]))
-        p.drawPolyline(QPolygonF([QPointF(7, 17), QPointF(3, 17), QPointF(3, 13)]))
-    elif name == "zoom_100":    # Số 1:1
-        p.setFont(p.font())
-        p.drawText(QRectF(0, 0, 20, 20), Qt.AlignmentFlag.AlignCenter, "1:1")
-    elif name == "apply_roi":   # Hình thang + dấu tích xanh
-        p.drawPolyline(QPolygonF([QPointF(5, 4), QPointF(13, 4), QPointF(16, 13), QPointF(2, 13), QPointF(5, 4)]))
-        pen.setColor(QColor("#2ee66b"))
-        p.setPen(pen)
-        p.drawPolyline(QPolygonF([QPointF(11, 15), QPointF(13.5, 17.5), QPointF(18, 12.5)]))
-    elif name == "save_roi":    # Đĩa mềm lưu ROI
-        p.drawRect(QRectF(3, 3, 14, 14))
-        p.drawRect(QRectF(6, 3, 8, 5))
-        p.drawRect(QRectF(6, 11, 8, 6))
-    elif name == "load_roi":    # Thư mục mở nạp ROI
-        p.drawPolygon(QPolygonF([QPointF(2, 5), QPointF(8, 5), QPointF(10, 7),
-                                 QPointF(18, 7), QPointF(18, 16), QPointF(2, 16)]))
-    elif name == "clear_roi":   # Thùng rác / Xóa ROI
-        pen.setColor(QColor("#ff4d6d"))
-        p.setPen(pen)
-        p.drawLine(QPointF(4, 6), QPointF(16, 6))
-        p.drawRect(QRectF(7, 3.5, 6, 2.5))
-        p.drawPolygon(QPolygonF([QPointF(5.5, 6), QPointF(14.5, 6), QPointF(13.5, 17), QPointF(6.5, 17)]))
-    elif name == "rotate":      # Mũi tên xoay 90°
-        p.drawArc(QRectF(4, 4, 12, 12), 30 * 16, 270 * 16)
-        p.drawPolyline(QPolygonF([QPointF(13, 3), QPointF(16.5, 5.5), QPointF(13.5, 8)]))
-    elif name == "gray":        # Vòng tròn nửa trắng nửa đen (Ảnh xám)
-        p.drawEllipse(QPointF(10, 10), 6.5, 6.5)
-        p.setBrush(QBrush(QColor(color_hex or P["TEXT"])))
-        p.drawPie(QRectF(3.5, 3.5, 13, 13), 90 * 16, 180 * 16)
-    elif name == "channels":    # 3 vòng tròn RGB giao nhau (Tách kênh)
-        p.setPen(QPen(QColor("#ff4d6d"), 1.5)); p.drawEllipse(QPointF(10, 7), 4, 4)
-        p.setPen(QPen(QColor("#2ee66b"), 1.5)); p.drawEllipse(QPointF(7.5, 12), 4, 4)
-        p.setPen(QPen(QColor("#4485ff"), 1.5)); p.drawEllipse(QPointF(12.5, 12), 4, 4)
-    elif name == "info":        # Chữ i trong vòng tròn
-        p.drawEllipse(QPointF(10, 10), 6.5, 6.5)
-        p.drawLine(QPointF(10, 9.5), QPointF(10, 13.5))
-        p.drawPoint(QPointF(10, 6.8))
-    elif name == "reset":       # Mũi tên hoàn tác về gốc
-        p.drawPolyline(QPolygonF([QPointF(7, 4), QPointF(3, 8), QPointF(7, 12)]))
-        p.drawArc(QRectF(4, 8, 12, 8), 0, 180 * 16)
-    elif name == "roi_rect":    # Khung chữ nhật nét đứt (Chọn vùng ROI)
-        pen.setStyle(Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        p.drawRect(QRectF(3, 4, 14, 12))
-    elif name == "crop_save":   # Cái kéo cắt ROI ra file riêng
-        p.drawEllipse(QPointF(6, 15), 2.5, 2.5)
-        p.drawEllipse(QPointF(14, 15), 2.5, 2.5)
-        p.drawLine(QPointF(7.8, 13.2), QPointF(15, 4))
-        p.drawLine(QPointF(12.2, 13.2), QPointF(5, 4))
-    elif name == "crop_into":   # Khung cắt lồng góc (Cắt trực tiếp vào ảnh)
-        p.drawPolyline(QPolygonF([QPointF(6, 2), QPointF(6, 14), QPointF(18, 14)]))
-        p.drawPolyline(QPolygonF([QPointF(2, 6), QPointF(14, 6), QPointF(14, 18)]))
-    elif name == "save_crop":   # Đĩa mềm nhỏ góc có khung (Lưu ROI chữ nhật thành...)
-        p.drawRect(QRectF(3, 3, 14, 14))
-        p.drawRect(QRectF(6, 3, 8, 5))
-        pen.setStyle(Qt.PenStyle.DotLine)
-        p.setPen(pen)
-        p.drawRect(QRectF(6, 10, 8, 5))
-
-    p.end()
-    return QIcon(pm)
-
-
 # =========================================================
 # ỨNG DỤNG CHÍNH
 # =========================================================
@@ -1109,72 +971,11 @@ class ImageStudio(VideoModuleM8, QMainWindow):
     # -----------------------------------------------------
 
     def apply_theme(self):
-        P.update(PALETTES[self.theme_name if self.theme_name in PALETTES else "dark"])
-        BG, PANEL, PANEL_2, BORDER, TEXT, MUTED, ACCENT, selected, canvas_bg = (
-            P[k] for k in ("BG", "PANEL", "PANEL_2", "BORDER", "TEXT", "MUTED",
-                           "ACCENT", "SELECTED", "CANVAS"))
-        self.setStyleSheet(f"""
-            QWidget {{ background: {BG}; color: {TEXT}; font-family: 'Segoe UI'; font-size: 11px; }}
-            QMenuBar, QToolBar, QStatusBar {{ background: {PANEL}; border: none; padding: 5px; }}
-            QMenuBar::item {{ padding: 5px 9px; background: transparent; }}
-            QMenu, QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {BORDER}; padding: 5px; }}
-            QMenu::item {{ padding: 7px 20px; }}
-            QMenu::item:selected, QListWidget::item:selected {{ background: {selected}; color: {TEXT}; }}
-            QToolBar {{ spacing: 5px; border-bottom: 1px solid {BORDER}; }}
-            QToolBar#tools {{ border-right: 1px solid {BORDER}; padding: 8px 5px; }}
-            QLabel#logo {{ font-size: 14px; font-weight: 600; padding: 5px 12px; }}
-            QLabel#toolTitle {{ font-size: 11px; font-weight: 700; color: {MUTED}; padding: 8px 5px; }}
-            QLabel#toolSection {{ font-size: 10px; font-weight: 600; color: {MUTED}; padding: 12px 5px 4px; }}
-            QLabel#muted {{ color: {MUTED}; }}
-            QLabel#cardTitle {{ font-size: 13px; font-weight: 600; }}
-            QLabel#resultValue {{ font-weight: 600; }}
-            QFrame#welcome {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 18px; }}
-            QFrame#welcome QLabel {{ background: transparent; border: none; }}
-            QLabel#welcomeTitle {{ font-size: 32px; font-weight: 700; }}
-            QLabel#welcomeSubtitle {{ font-size: 14px; color: {MUTED}; }}
-            QLabel#eyebrow {{ color: {ACCENT}; font-size: 11px; font-weight: 700; }}
-            QFrame#card QPushButton#ratio {{ padding: 4px 2px; font-size: 11px; font-weight: 600; }}
-            QPushButton#openWelcome {{ background: {ACCENT}; color: white; border: none; padding: 13px 26px; font-weight: 600; }}
-            QFrame#card, QFrame#resultCard {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; border-top: 2px solid {ACCENT}; }}
-            QFrame#resultCard {{ border-top-color: #e9a34e; }}
-            QFrame#card QWidget, QFrame#resultCard QWidget {{ background: transparent; }}
-            QFrame#card QPushButton#adjustHead {{ background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 7px; padding: 0 12px; text-align: left; }}
-            QFrame#card QPushButton#adjustHead:hover {{ background: {selected}; border-color: {ACCENT}; }}
-            QFrame#card QPushButton#adjustHead:checked {{ background: {selected}; border-color: {ACCENT}; }}
-            QPushButton, QToolButton {{ background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 7px; padding: 6px 8px; }}
-            QPushButton:hover, QToolButton:hover {{ background: {selected}; border-color: {ACCENT}; }}
-            QPushButton:checked, QToolButton:checked {{ background: {selected}; border-color: {ACCENT}; color: {ACCENT}; }}
-            QPushButton#tool {{ text-align: left; background: transparent; border: 1px solid transparent; padding: 8px 7px; }}
-            QPushButton#tool:checked {{ background: {selected}; color: {ACCENT}; border-color: {BORDER}; }}
-            QPushButton#primary, QFrame#card QPushButton#primary {{ background: {ACCENT}; color: white; border-color: {ACCENT}; font-weight: 600; }}
-            QPushButton:disabled, QToolButton:disabled {{ color: {MUTED}; }}
-            QComboBox, QSpinBox, QDoubleSpinBox {{ background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 6px; padding: 5px 7px; min-height: 20px; }}
-            QFrame#card QComboBox, QFrame#card QSpinBox, QFrame#card QDoubleSpinBox {{ background: {PANEL_2}; color: {TEXT}; }}
-            QFrame#card QComboBox QAbstractItemView, QComboBox QAbstractItemView {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; selection-background-color: {selected}; selection-color: {TEXT}; }}
-            QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{ background: {selected}; color: {TEXT}; }}
-            QTabWidget::pane {{ border: none; padding-top: 7px; }}
-            QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 7px 7px; border-bottom: 2px solid transparent; }}
-            QTabBar::tab:selected {{ color: {ACCENT}; border-bottom-color: {ACCENT}; font-weight: 600; }}
-            QScrollArea {{ background: {canvas_bg}; border: 1px solid {BORDER}; border-radius: 10px; }}
-            QScrollArea > QWidget > QWidget {{ background: {canvas_bg}; }}
-            QScrollArea#inspectorScroll {{ background: transparent; border: none; }}
-            QScrollArea#inspectorScroll > QWidget > QWidget {{ background: {BG}; }}
-            QSlider::groove:horizontal {{ height: 4px; background: {BORDER}; border-radius: 2px; }}
-            QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
-            QSlider::handle:horizontal {{ background: {ACCENT}; width: 14px; margin: -5px 0; border-radius: 7px; }}
-            QScrollBar {{ background: transparent; width: 8px; height: 8px; }}
-            QScrollBar::handle {{ background: {BORDER}; border-radius: 4px; min-height: 25px; min-width: 25px; }}
-            QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
-            QListWidget {{ background: transparent; border: none; outline: none; }}
-            QListWidget::item {{ padding: 9px 6px; border-radius: 5px; }}
-            QSplitter::handle {{ background: {BG}; }}
-            QStatusBar {{ border-top: 1px solid {BORDER}; }}
-            QStatusBar QLabel {{ color: {MUTED}; padding: 2px 8px; }}
-            
-        """)
+        palette = set_palette(self.theme_name)
+        self.setStyleSheet(build_stylesheet(palette))
         
         if hasattr(self, "histogram"):
-            self.histogram.figure.set_facecolor(PANEL)
+            self.histogram.figure.set_facecolor(palette["PANEL"])
             self.histogram.update_histogram(self.display_source())
             self.canvas.setStyleSheet(canvas_style())
             self.compare_widget.update()
@@ -1265,15 +1066,6 @@ class ImageStudio(VideoModuleM8, QMainWindow):
             "Ctrl+O: Mở ảnh    Ctrl+S: Lưu\nCtrl+Z / Ctrl+Y: Undo / Redo\n"
             "Lăn chuột: Zoom theo vị trí con trỏ\nNút giữa chuột: Kéo ảnh\n"
             "Ctrl+0: Vừa khung    Ctrl+1: 100%"))
-
-    @staticmethod
-    def gray_of(image):
-        if image.ndim == 2:
-            return image
-        if image.shape[2] == 4:
-            return cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
-        return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
     # -----------------------------------------------------
     # THANH CÔNG CỤ TRÊN + HỘP CÔNG CỤ TRÁI
     # -----------------------------------------------------
@@ -1524,7 +1316,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
 
         self.active_group = None
         self.active_command = None
-        self.operation_sliders = {}   # {(nhóm, key): {parameter: widget}}
+        self.operation_widgets = {}   # {(nhóm, key): {parameter: widget}}
         self.operation_pages = {}    # {(nhóm, key): page index}
         self.operation_stacks = {}
 
@@ -1766,7 +1558,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
                 page_layout.addWidget(extra_btn)
             page_layout.addStretch()
             ref = (group_name, key)
-            self.operation_sliders[ref] = widgets
+            self.operation_widgets[ref] = widgets
             self.operation_pages[ref] = stack.addWidget(page)
 
         self.param_tabs.addTab(stack, group_name)
@@ -2083,7 +1875,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         self.canvas.set_interaction_mode(mode)
         self.status_message.setText({
             "none": "Ready",
-            "roi": "Chọn vùng: kéo chuột tạo hình chữ nhật → ✂ để cắt, 💾 để lưu vùng chọn",
+            "roi": "Chọn vùng: kéo chuột tạo hình chữ nhật → dùng nút Cắt ROI hoặc Lưu ROI ở thanh bên trái",
             "pan": "Kéo ảnh: giữ chuột trái và kéo (nút giữa chuột dùng được ở mọi công cụ)",
             "ruler": "Thước đo: click điểm A rồi điểm B",
             "roi_poly": "ROI hình thang: click lần lượt 4 đỉnh (thứ tự nào cũng được)",
@@ -2102,11 +1894,11 @@ class ImageStudio(VideoModuleM8, QMainWindow):
             self.roi_points = (a, b)
             self.status_message.setText(
                 f"ROI: ({min(xa, xb)}, {min(ya, yb)}) → ({max(xa, xb)}, {max(ya, yb)}) "
-                f"= {abs(xb - xa)} × {abs(yb - ya)} px   |   ✂ cắt   💾 lưu")
+                f"= {abs(xb - xa)} × {abs(yb - ya)} px   |   Cắt ROI   |   Lưu ROI")
         elif mode == "roi_poly":
             self.set_roi(order_quad(a), self.canvas.roi_poly_size)
             self.status_message.setText(
-                "ROI hình thang đã có 4 đỉnh — bấm ✂ Áp dụng ROI, 💾 Lưu ROI, hoặc click lại để vẽ mới")            
+                "ROI hình thang đã có 4 đỉnh — bấm Áp dụng ROI, Lưu ROI, hoặc click lại để vẽ mới")            
         elif mode == "point":
             x, y = a
             path = self.save_point_row("Điểm", x, y)
@@ -2153,7 +1945,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         if self.current_image is None:
             return None, None
         if not self.roi_points:
-            QMessageBox.information(self, "Vùng chọn", "Hãy chọn công cụ ⬚ và kéo chuột trên ảnh trước.")
+            QMessageBox.information(self, "Vùng chọn", "Hãy chọn công cụ và kéo chuột trên ảnh trước.")
             return None, None
         (xa, ya), (xb, yb) = self.roi_points
         x1, x2 = sorted((xa, xb))
@@ -2180,7 +1972,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         name = f"{base}_roi_{x1}_{y1}_{x2 - x1}x{y2 - y1}_{datetime.now():%H%M%S}.png"
         path = os.path.join(self.output_folder("ROI"), name)
         if self.write_to(path, cropped):
-            self.status_message.setText(f"✂ Đã cắt {x2 - x1}×{y2 - y1} px và lưu: {path}")
+            self.status_message.setText(f"Đã cắt {x2 - x1}×{y2 - y1} px và lưu: {path}")
             self.roi_preview(cropped, path)
 
     def roi_preview(self, image, path):
@@ -2336,7 +2128,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         self.tool_actions["roi_poly"].setChecked(True)
         self.set_tool("roi_poly")
         self.status_message.setText(
-            "Đã nạp ROI: " + path + " — bấm ✂ Áp dụng ROI để giữ vùng này")
+            "Đã nạp ROI: " + path + " — bấm Áp dụng ROI để giữ vùng này")
 
     # -----------------------------------------------------
     # THAO TÁC TRỰC TIẾP (menu bộ lọc / màu / hình thái / biên)
@@ -2359,7 +2151,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         if self.current_image is not None and self.current_image.ndim == 2:
             QMessageBox.information(self, "Thông báo", "Ảnh đã là ảnh xám.")
             return
-        self.apply_op("Chuyển ảnh xám", self.gray_of)
+        self.apply_op("Chuyển ảnh xám", to_gray)
 
     def restore_original(self):
         if self.original_image is None or self.is_video_open:
@@ -2434,7 +2226,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         """Đọc giá trị từ slider hoặc combobox của thao tác đang mở."""
         if self.active_command is None or self.active_group is None:
             return {}
-        widgets = self.operation_sliders[(self.active_group, self.active_command)]
+        widgets = self.operation_widgets[(self.active_group, self.active_command)]
         return {key: widget.value() for key, widget in widgets.items()}
 
     def schedule_preview(self, *_):
@@ -2529,7 +2321,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         self.preview_image = None
         self.command_info = {}
         if reset_sliders:
-            for group in self.operation_sliders.values():
+            for group in self.operation_widgets.values():
                 for widget in group.values():
                     widget.reset()
                     
@@ -2733,7 +2525,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
 
         has_valid_roi = self.current_roi_points(self.current_image, warn=False) is not None
 
-        if checked and self.current_roi_points(self.current_image, warn=False) is None:
+        if checked and has_valid_roi :
             # Tự bật sẵn công cụ vẽ ROI 4 điểm để người dùng click ngay trên ảnh/video
             self.tool_actions["roi_poly"].setChecked(True)
             self.set_tool("roi_poly")
@@ -2780,6 +2572,114 @@ class ImageStudio(VideoModuleM8, QMainWindow):
 def excepthook(exc_type, exc, tb):
     traceback.print_exception(exc_type, exc, tb)
     QMessageBox.critical(None, "Lỗi chương trình", f"{exc_type.__name__}: {exc}")
+    
+def make_tool_icon(name, color_hex=None):
+    """Vẽ icon vector 20x20 sắc nét bằng QPainter, tự động đổi màu theo theme."""
+    pm = QPixmap(20, 20)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color_hex or P["TEXT"]), 1.6)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+
+    if name == "cursor":        # Con trỏ chuột
+        p.drawPolygon(QPolygonF([QPointF(5, 3), QPointF(5, 15), QPointF(8.5, 11.5),
+                                 QPointF(11.5, 17), QPointF(13.5, 16), QPointF(10.5, 10.5), QPointF(15, 10.5)]))
+    elif name == "roi_poly":    # Hình thang 4 đỉnh (RoadCam ROI)
+        pts = [QPointF(6, 4), QPointF(14, 4), QPointF(18, 16), QPointF(2, 16)]
+        p.drawPolygon(QPolygonF(pts))
+        p.setBrush(QBrush(QColor(P["ACCENT"])))
+        for pt in pts:
+            p.drawEllipse(pt, 2.0, 2.0)
+    elif name == "ruler":       # Thước đo 2 điểm
+        p.drawLine(QPointF(3, 17), QPointF(17, 3))
+        p.drawLine(QPointF(6, 11), QPointF(8, 13))
+        p.drawLine(QPointF(9, 8), QPointF(11, 10))
+        p.drawLine(QPointF(12, 5), QPointF(14, 7))
+    elif name == "pan":         # Bàn tay / Kéo 4 chiều
+        p.drawLine(QPointF(10, 2), QPointF(10, 18))
+        p.drawLine(QPointF(2, 10), QPointF(18, 10))
+        p.drawPolyline(QPolygonF([QPointF(7, 5), QPointF(10, 2), QPointF(13, 5)]))
+        p.drawPolyline(QPolygonF([QPointF(7, 15), QPointF(10, 18), QPointF(13, 15)]))
+        p.drawPolyline(QPolygonF([QPointF(5, 7), QPointF(2, 10), QPointF(5, 13)]))
+        p.drawPolyline(QPolygonF([QPointF(15, 7), QPointF(18, 10), QPointF(15, 13)]))
+    elif name == "zoom_in":     # Kính lúp dấu +
+        p.drawEllipse(QPointF(9, 9), 5.5, 5.5)
+        p.drawLine(QPointF(13.5, 13.5), QPointF(17.5, 17.5))
+        p.drawLine(QPointF(9, 6.5), QPointF(9, 11.5))
+        p.drawLine(QPointF(6.5, 9), QPointF(11.5, 9))
+    elif name == "zoom_out":    # Kính lúp dấu -
+        p.drawEllipse(QPointF(9, 9), 5.5, 5.5)
+        p.drawLine(QPointF(13.5, 13.5), QPointF(17.5, 17.5))
+        p.drawLine(QPointF(6.5, 9), QPointF(11.5, 9))
+    elif name == "fit":         # Khung 4 góc (Vừa khung)
+        p.drawPolyline(QPolygonF([QPointF(3, 7), QPointF(3, 3), QPointF(7, 3)]))
+        p.drawPolyline(QPolygonF([QPointF(13, 3), QPointF(17, 3), QPointF(17, 7)]))
+        p.drawPolyline(QPolygonF([QPointF(17, 13), QPointF(17, 17), QPointF(13, 17)]))
+        p.drawPolyline(QPolygonF([QPointF(7, 17), QPointF(3, 17), QPointF(3, 13)]))
+    elif name == "zoom_100":    # Số 1:1
+        p.setFont(p.font())
+        p.drawText(QRectF(0, 0, 20, 20), Qt.AlignmentFlag.AlignCenter, "1:1")
+    elif name == "apply_roi":   # Hình thang + dấu tích xanh
+        p.drawPolyline(QPolygonF([QPointF(5, 4), QPointF(13, 4), QPointF(16, 13), QPointF(2, 13), QPointF(5, 4)]))
+        pen.setColor(QColor("#2ee66b"))
+        p.setPen(pen)
+        p.drawPolyline(QPolygonF([QPointF(11, 15), QPointF(13.5, 17.5), QPointF(18, 12.5)]))
+    elif name == "save_roi":    # Đĩa mềm lưu ROI
+        p.drawRect(QRectF(3, 3, 14, 14))
+        p.drawRect(QRectF(6, 3, 8, 5))
+        p.drawRect(QRectF(6, 11, 8, 6))
+    elif name == "load_roi":    # Thư mục mở nạp ROI
+        p.drawPolygon(QPolygonF([QPointF(2, 5), QPointF(8, 5), QPointF(10, 7),
+                                 QPointF(18, 7), QPointF(18, 16), QPointF(2, 16)]))
+    elif name == "clear_roi":   # Thùng rác / Xóa ROI
+        pen.setColor(QColor("#ff4d6d"))
+        p.setPen(pen)
+        p.drawLine(QPointF(4, 6), QPointF(16, 6))
+        p.drawRect(QRectF(7, 3.5, 6, 2.5))
+        p.drawPolygon(QPolygonF([QPointF(5.5, 6), QPointF(14.5, 6), QPointF(13.5, 17), QPointF(6.5, 17)]))
+    elif name == "rotate":      # Mũi tên xoay 90°
+        p.drawArc(QRectF(4, 4, 12, 12), 30 * 16, 270 * 16)
+        p.drawPolyline(QPolygonF([QPointF(13, 3), QPointF(16.5, 5.5), QPointF(13.5, 8)]))
+    elif name == "gray":        # Vòng tròn nửa trắng nửa đen (Ảnh xám)
+        p.drawEllipse(QPointF(10, 10), 6.5, 6.5)
+        p.setBrush(QBrush(QColor(color_hex or P["TEXT"])))
+        p.drawPie(QRectF(3.5, 3.5, 13, 13), 90 * 16, 180 * 16)
+    elif name == "channels":    # 3 vòng tròn RGB giao nhau (Tách kênh)
+        p.setPen(QPen(QColor("#ff4d6d"), 1.5)); p.drawEllipse(QPointF(10, 7), 4, 4)
+        p.setPen(QPen(QColor("#2ee66b"), 1.5)); p.drawEllipse(QPointF(7.5, 12), 4, 4)
+        p.setPen(QPen(QColor("#4485ff"), 1.5)); p.drawEllipse(QPointF(12.5, 12), 4, 4)
+    elif name == "info":        # Chữ i trong vòng tròn
+        p.drawEllipse(QPointF(10, 10), 6.5, 6.5)
+        p.drawLine(QPointF(10, 9.5), QPointF(10, 13.5))
+        p.drawPoint(QPointF(10, 6.8))
+    elif name == "reset":       # Mũi tên hoàn tác về gốc
+        p.drawPolyline(QPolygonF([QPointF(7, 4), QPointF(3, 8), QPointF(7, 12)]))
+        p.drawArc(QRectF(4, 8, 12, 8), 0, 180 * 16)
+    elif name == "roi_rect":    # Khung chữ nhật nét đứt (Chọn vùng ROI)
+        pen.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.drawRect(QRectF(3, 4, 14, 12))
+    elif name == "crop_save":   # Cái kéo cắt ROI ra file riêng
+        p.drawEllipse(QPointF(6, 15), 2.5, 2.5)
+        p.drawEllipse(QPointF(14, 15), 2.5, 2.5)
+        p.drawLine(QPointF(7.8, 13.2), QPointF(15, 4))
+        p.drawLine(QPointF(12.2, 13.2), QPointF(5, 4))
+    elif name == "crop_into":   # Khung cắt lồng góc (Cắt trực tiếp vào ảnh)
+        p.drawPolyline(QPolygonF([QPointF(6, 2), QPointF(6, 14), QPointF(18, 14)]))
+        p.drawPolyline(QPolygonF([QPointF(2, 6), QPointF(14, 6), QPointF(14, 18)]))
+    elif name == "save_crop":   # Đĩa mềm nhỏ góc có khung (Lưu ROI chữ nhật thành...)
+        p.drawRect(QRectF(3, 3, 14, 14))
+        p.drawRect(QRectF(6, 3, 8, 5))
+        pen.setStyle(Qt.PenStyle.DotLine)
+        p.setPen(pen)
+        p.drawRect(QRectF(6, 10, 8, 5))
+
+    p.end()
+    return QIcon(pm)
+
 
 if __name__ == "__main__":
     sys.excepthook = excepthook

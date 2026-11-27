@@ -1,11 +1,5 @@
-# TODO:
-"""
-    1. Chọn vùng ảnh theo màu
-    3. Điều chỉnh tham số chọn màu
-    4. Hiển thị kết quả xử lý
-"""
-import cv2,os,glob
 import numpy as np
+import cv2
 
 WHITE_RANGE = ((0, 0, 200), (179, 40, 255)) #(h,s,v,)min, (h,s,v)max
 YELLOW_RANGE = ((15, 80, 100), (35, 255, 255))

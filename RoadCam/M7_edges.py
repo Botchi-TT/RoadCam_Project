@@ -1,13 +1,8 @@
-# TODO:
-"""
-    1. Xây dựng chức năng phát hiện biên
-    2. Cho phép lựa chọn phương pháp phát hiện biên
-    3. Điều chỉnh tham số
-    4. Hiển thị kết quả
-"""
-from Libary import *
+import numpy as np
+import cv2
 from M3_filters import gaussian_filter
 from M5_color import lane_mask
+
 G = (0, 255, 0)     # vạch trái (BGR)
 R = (0, 0, 255)       # vạch phải (BGR)
 BLUE = (255, 128, 0)
@@ -55,11 +50,10 @@ def draw_lane(img, left, right, thickness=3):
     else:
         out = img.copy()
         
-    for x1,y1,x2,y2 in left:
-        cv2.line(out,(int(x1),int(y1)),(int(x2),int(y2)),G,thickness)
-        
-    for x1,y1,x2,y2 in right:
-        cv2.line(out,(int(x1),int(y1)),(int(x2),int(y2)),R,thickness)
+    for x1, y1, x2, y2 in left:
+        cv2.line(out, (int(x1), int(y1)),(int(x2), int(y2)), G, thickness)
+    for x1, y1, x2, y2 in right:
+        cv2.line(out, (int(x1), int(y1)), (int(x2), int(y2)), R, thickness)
         
     return out
 
@@ -79,10 +73,12 @@ def color_filtered_edges(img, canny_low, canny_high, roi=None,
                          blur_ksize=5, blur_sigma=1.5, grow=7):
     gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     edges = canny(gaussian_filter(gray, blur_ksize, blur_sigma), canny_low, canny_high)
+    
     if img.ndim == 3:                                   # ảnh màu mới có HSV
         paint = lane_mask(img)                          # trắng OR vàng, CHƯA nhân ROI
         paint = cv2.dilate(paint, np.ones((grow, grow), np.uint8))  # biên nằm sát mép vạch
         edges = cv2.bitwise_and(edges, paint)
+    
     return apply_roi(edges, roi)
     
 def edges_in_roi(img, canny_low, canny_high, roi=None, blur_ksize=5, blur_sigma=1.5):

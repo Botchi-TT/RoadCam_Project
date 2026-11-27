@@ -39,3 +39,8 @@ def update_preview(self):
             self.refresh_video_frame()
             return
         .....
+
+#SỬA XONG HOUGHT_LINES DONE
+#Thêm đo khoảng cách DONE
+#Upscaler để nhận diện biển số 
+#CẤU TRÚC LẠI FILE

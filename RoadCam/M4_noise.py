@@ -1,11 +1,5 @@
-from Libary import *
-# TODO:
-""" 
-    1. Thêm nhiễu vào ảnh
-    2. Xây dựng các phương pháp giảm nhiễu
-    3. Cho phép điều chỉnh tham số
-    4. Đánh giá ảnh sau xử lý
-"""
+import numpy as np
+
 def add_gaussian_noise(img, mean=0, sigma=5):
     noise = np.random.normal(mean, sigma, img.shape)
 
@@ -52,7 +46,7 @@ def denoising_phan_dieu_hoa(image, m, n, Q):
         for dx in range(n):
             num += p_Q1[dy:dy + h, dx:dx + w]
             den += p_Q[dy:dy + h, dx:dx + w]
-
+ 
     out = num / den - 1.0
     return np.clip(out, 0, 255).astype(np.uint8)
         

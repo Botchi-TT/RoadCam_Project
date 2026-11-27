@@ -1,10 +1,3 @@
-# TODO:
-"""
-    1. Phát video
-    2. Tạm dừng và tiếp tục video
-    3. Xử lý từng khung hình
-    4. Phân tích video theo yêu cầu bài thực hành
-"""
 import os
 
 import cv2
@@ -21,10 +14,9 @@ from M7_edges import detect_lane
 from model_YOLO import detect_vehicles_and_people
 
 LANE_DEFAULTS = {"canny_low": 50, "canny_high": 150,
-                 "threshold": 15, "min_len": 40, "max_gap": 20}
+                 "threshold": 32, "min_len": 40, "max_gap": 25}
 
 LANE_ERRORS = (cv2.error, ValueError, TypeError, ZeroDivisionError)
-
 
 # =========================================================
 # M8 — VIDEO MIXIN (menu, transport bar, overlays, export)
