@@ -929,12 +929,12 @@ class ParamCombo(QWidget):
 class ImageStudio(VideoModuleM8, QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ImageStudio 2 — Chỉnh sửa ảnh & ảnh thẻ")
+        self.setWindowTitle("RoadCamStudio")
         self.resize(1500, 900)
         self.setMinimumSize(1000, 700)
-        self.settings = QSettings("ImageStudio", "ImageStudio")
+        self.settings = QSettings("RoadCamStudio", "RoadCamStudio")
         self.theme_name = self.settings.value("theme", "dark")
-
+        
         self.original_image = None
         self.current_image = None
         self.preview_image = None
@@ -1075,7 +1075,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         tb.setMovable(False)
         tb.setIconSize(QSize(16, 16))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
-        logo = QLabel("  Image<b>Studio</b> <span style='font-size:10px'>2.0</span>  ")
+        logo = QLabel("  RoadCam<b>Studio</b> <span style='font-size:10px'></span>  ")
         logo.setObjectName("logo")
         tb.addWidget(logo)
         tb.addSeparator()
@@ -1259,7 +1259,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         wl.setContentsMargins(40, 32, 40, 32)
         wl.setSpacing(16)
         wl.addStretch()
-        for text, name in [("IMAGESTUDIO / KHÔNG GIAN SÁNG TẠO", "eyebrow"),
+        for text, name in [("RoadCamStudio", "eyebrow"),
                            ("Bắt đầu với một bức ảnh", "welcomeTitle"),
                            ("Chỉnh màu, cắt ảnh và tạo ảnh thẻ trong một không gian.", "welcomeSubtitle")]:
             label = QLabel(text)
@@ -1761,7 +1761,7 @@ class ImageStudio(VideoModuleM8, QMainWindow):
         if not self.is_video_open:
             title = os.path.basename(self.image_path) if self.image_path else "Ảnh"
             self.image_title.setText(f"{title} — {self.history[self.history_index][0]}")
-            self.setWindowTitle(f"ImageStudio 2 — {title}")
+            self.setWindowTitle(f"RoadCamStudio — {title}")
 
     def hist_mode_changed(self, mode):
         self.histogram.mode = mode
