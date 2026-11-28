@@ -97,7 +97,6 @@ def to_qpixmap(image):
         qimg = QImage(rgb.data, w, h, rgb.strides[0], QImage.Format.Format_RGB888)
     return QPixmap.fromImage(qimg.copy())
 
-
 # =========================================================
 # XỬ LÝ ẢNH CƠ BẢN (G1)
 # =========================================================
@@ -443,12 +442,12 @@ MORPHOLOGY = {
 }
 
 # ---- M7 (menu Biên) ---- (giá trị mặc định lấy theo ví dụ trong M7_edges.py của nhóm)
-CANNY_PARAMS = [("canny_low", "Canny: ngưỡng thấp", 0, 255, 50, 1, 0),
-                ("canny_high", "Canny: ngưỡng cao", 0, 255, 150, 1, 0)]
+CANNY_PARAMS = [("canny_low", "Canny: ngưỡng thấp", 0, 255, LANE_DEFAULTS["canny_low"], 1, 0),
+                ("canny_high", "Canny: ngưỡng cao", 0, 255, LANE_DEFAULTS["canny_high"], 1, 0)]
 
-HOUGH_PARAMS = [("threshold", "Hough: threshold (số phiếu)", 1, 200, 15, 1, 0),
-                ("min_len", "Hough: minLineLength", 1, 300, 40, 1, 0),
-                ("max_gap", "Hough: maxLineGap", 0, 300, 20, 1, 0)]
+HOUGH_PARAMS = [("threshold", "Hough: threshold (số phiếu)", 1, 200,  LANE_DEFAULTS["threshold"], 1, 0),
+                ("min_len", "Hough: minLineLength", 1, 300, LANE_DEFAULTS["min_len"], 1, 0),
+                ("max_gap", "Hough: maxLineGap", 0, 300, LANE_DEFAULTS["max_gap"], 1, 0)]
 
 EDGES = {
     "sobel": command("Sobel", cmd_sobel),
